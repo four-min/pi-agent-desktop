@@ -44,6 +44,30 @@ export function isBootSkipKey(key: string): boolean {
   return key === "Enter" || key === "Escape";
 }
 
+export interface BootKeyTarget {
+  addEventListener(type: "keydown", listener: (event: KeyboardEvent) => void, capture: boolean): void;
+  removeEventListener(type: "keydown", listener: (event: KeyboardEvent) => void, capture: boolean): void;
+}
+
+/** 仅在启动幕布仍处于活跃期时于捕获阶段拦截 Enter / Escape 跳过按键, 避免幕布结束后持续吞掉键盘事件. */
+export function attachBootSkipKeyListener(
+  target: BootKeyTarget,
+  onSkip: () => void,
+  isActive: () => boolean = () => true,
+): () => void {
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (!isActive() || !isBootSkipKey(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onSkip();
+  };
+
+  target.addEventListener("keydown", handleKeyDown, true);
+  return () => {
+    target.removeEventListener("keydown", handleKeyDown, true);
+  };
+}
+
 export function ThemeBootCurtain() {
   const [visible, setVisible] = useState(false);
   const [ready, setReady] = useState(false);
@@ -54,16 +78,20 @@ export function ThemeBootCurtain() {
   const removeTimerRef = useRef<number | null>(null);
   const hasCheckedRef = useRef(false);
 
-  const clearTimers = useCallback(() => {
+  const clearMainTimer = useCallback(() => {
     if (mainTimerRef.current !== null) {
       window.clearTimeout(mainTimerRef.current);
       mainTimerRef.current = null;
     }
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    clearMainTimer();
     if (removeTimerRef.current !== null) {
       window.clearTimeout(removeTimerRef.current);
       removeTimerRef.current = null;
     }
-  }, []);
+  }, [clearMainTimer]);
 
   const finish = useCallback((immediateSkip: boolean = false) => {
     if (finishedRef.current) return;
@@ -96,9 +124,13 @@ export function ThemeBootCurtain() {
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
     setReducedMotion(isReduced);
     setVisible(true);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || leaving) return;
 
     let rafId: number | null = null;
-    if (isReduced) {
+    if (reducedMotion) {
       setReady(true);
     } else {
       rafId = window.requestAnimationFrame(() => {
@@ -110,21 +142,21 @@ export function ThemeBootCurtain() {
       finish(false);
     }, BOOT_DURATION_MS);
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (isBootSkipKey(event.key)) {
-        event.preventDefault();
-        event.stopPropagation();
-        finish(true);
-      }
-    };
+    const detachKeyListener = attachBootSkipKeyListener(
+      window,
+      () => finish(true),
+      () => !finishedRef.current,
+    );
 
-    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      window.removeEventListener("keydown", handleKeyDown, true);
-      clearTimers();
+      // 仅清理主定时器, 保留 finish(false) 为 260ms 退场过渡设置的 removeTimerRef.
+      clearMainTimer();
+      detachKeyListener();
     };
-  }, [clearTimers, finish]);
+  }, [visible, leaving, reducedMotion, finish, clearMainTimer]);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
 
   if (!visible) return null;
 
