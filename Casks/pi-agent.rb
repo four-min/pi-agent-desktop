@@ -1,9 +1,9 @@
 cask "pi-agent" do
   arch arm: "aarch64", intel: "x64"
 
-  version "1.0.2"
-  sha256 arm:   "3ad48cfe2ae68fd2e82c290f2780970631eb09be0038889f933e2ca73b8b9d4f",
-         intel: "da9dbbe2af2c1c81fbf6203bb4dfb51887c4c997c0c3444990b076e5e0bc7e7c"
+  version "1.0.3"
+  sha256 arm:   "7a8823962287cb3ab4216480052551e6360ee913f4eeeb70dc23cf1aeb3801fa",
+         intel: "22fb202fb5ff5a981d368af3b2a0bad1b4dd1eb1e7c68144e8ec55f9c505bdce"
 
   url "https://github.com/four-min/pi-agent-desktop/releases/download/v#{version}/Pi.Harness_#{version}_macOS_#{arch}.dmg"
   name "Pi Harness"
