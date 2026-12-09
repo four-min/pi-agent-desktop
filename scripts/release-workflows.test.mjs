@@ -46,10 +46,20 @@ test("a manually requested direct sync is gated on the fork boundary", () => {
   assert.doesNotMatch(componentUpdates, /gh workflow run release\.yml/);
 });
 
-test("the signed release workflow is manual-only", async () => {
+test("the signed release workflow runs by hand or after a green CI on main, never on push", async () => {
   const release = await readText(join(root, ".github", "workflows", "release.yml"), "utf8");
   assert.match(release, /on:\s*\n\s*workflow_dispatch:/);
   assert.doesNotMatch(release, /\bpush:/);
+  // A CI run releases only through the gate: CI passed on a commit to main
+  // and that version has no tag or release yet.
+  assert.match(release, /workflow_run:\s*\n\s*workflows: \[CI\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/);
+  const gateJob = release.slice(release.indexOf("\n  gate:"), release.indexOf("\n  build:"));
+  assert.match(gateJob, /"\$CI_CONCLUSION" != "success"/);
+  assert.match(gateJob, /"\$CI_EVENT" != "push"/);
+  assert.match(gateJob, /git ls-remote --exit-code --tags origin "refs\/tags\/v\$version"/);
+  const buildJob = release.slice(release.indexOf("\n  build:"), release.indexOf("\n  manifest:"));
+  assert.match(buildJob, /needs: gate/);
+  assert.match(buildJob, /if: needs\.gate\.outputs\.release == 'true'/);
 });
 
 test("the merge gate covers tests, types, lint and a real build", () => {

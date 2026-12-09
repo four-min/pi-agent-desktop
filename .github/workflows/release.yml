@@ -2,6 +2,13 @@ name: Publish signed desktop release
 
 on:
   workflow_dispatch:
+  # Also runs after CI finishes on main. The gate job below builds only when
+  # CI passed on a commit to main and that version has no release yet, so an
+  # ordinary commit only runs CI and bumping the version ships a release.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
@@ -11,7 +18,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Decides whether this run builds. A manual run always does. A run started
+  # by CI builds only when CI passed on a commit to main (not a pull request)
+  # and that version has no tag or release yet. Commits made with GITHUB_TOKEN,
+  # such as the Homebrew cask update below, start no CI run, so this never loops.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - name: Check out the commit CI tested
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Decide whether to release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          CI_EVENT: ${{ github.event.workflow_run.event }}
+          CI_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version")"
+          release=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            release=true
+            reason="manual run"
+          elif [ "$CI_CONCLUSION" != "success" ]; then
+            reason="CI concluded $CI_CONCLUSION"
+          elif [ "$CI_EVENT" != "push" ] || [ "$CI_BRANCH" != "main" ]; then
+            reason="CI ran for $CI_EVENT on $CI_BRANCH, not a commit to main"
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            reason="tag v$version already exists; bump the version to release"
+          elif gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            reason="release v$version already exists, possibly as a draft"
+          else
+            release=true
+            reason="v$version has no release yet"
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Release v$version: $release ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -56,6 +109,8 @@ jobs:
     steps:
       - name: Check out pi-agent-desktop
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Require updater signing secrets
         shell: bash
@@ -146,6 +201,8 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ matrix.apple_signing_identity }}
         with:
           tagName: v__VERSION__
+          # Tag the commit CI tested, not whatever main points at by now.
+          releaseCommitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           releaseName: Pi Harness v__VERSION__
           releaseBody: |
             ## Pi Harness v__VERSION__
@@ -163,6 +220,8 @@ jobs:
     steps:
       - name: Check out pi-agent-desktop
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Upload component manifest to the release
         env:

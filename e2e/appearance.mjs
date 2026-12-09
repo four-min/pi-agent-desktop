@@ -42,7 +42,8 @@ try{
     await page.getByRole('radio',{name:theme==='light'?'Light':'Dark',exact:true}).locator('..').click();
     await page.screenshot({path:`${out}/${theme}-${width}.png`});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    assert.equal(await page.locator('.settings-theme-options').evaluate(el=>el.scrollWidth<=el.clientWidth),true,'Mode labels must fit without clipping');
+    // The fork adds a palette radiogroup that shares this class; every group must fit.
+    assert.equal(await page.locator('.settings-theme-options').evaluateAll(els=>els.length>0&&els.every(el=>el.scrollWidth<=el.clientWidth)),true,'Mode labels must fit without clipping');
     assert.deepEqual(errors,[]);await page.close();
   }
   await writeFile(out+'/results.json',JSON.stringify({themes:['light','dark'],widths:[1464,1280,1024,800,640,390,320]},null,2));
