@@ -150,7 +150,7 @@ jobs:
           releaseBody: |
             ## Pi Harness v__VERSION__
 
-            Bundled components: pi 1.7.0, pi-web 0.15.0.
+            Bundled components: pi 1.8.0, pi-web 0.15.0.
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
