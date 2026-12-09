@@ -18,6 +18,13 @@ const {
   shouldPlayThemeBoot,
 } = await jiti.import("./ThemeBootCurtain.tsx");
 
+test("自动化浏览器 (navigator.webdriver) 不播放启动幕布, 以免吞掉 e2e 发送用的 Enter", () => {
+  const empty = { getItem: () => null };
+  assert.equal(shouldPlayThemeBoot({ localStorage: empty, sessionStorage: empty, webdriver: true }), false);
+  assert.equal(shouldPlayThemeBoot({ localStorage: empty, sessionStorage: empty, webdriver: false }), true);
+  assert.equal(shouldPlayThemeBoot({ localStorage: empty, sessionStorage: empty }), true);
+});
+
 test("boot curtain constants and storage gates respect once-per-window and dsh-theme-boot-disabled", () => {
   assert.equal(BOOT_ONCE_KEY, "dsh-theme-boot-played");
   assert.equal(BOOT_DISABLED_KEY, "dsh-theme-boot-disabled");

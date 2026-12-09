@@ -10,9 +10,13 @@ export const BOOT_FADE_OUT_MS = 260;
 export interface BootStorageContext {
   localStorage?: Pick<Storage, "getItem"> | null;
   sessionStorage?: Pick<Storage, "getItem"> | null;
+  /** navigator.webdriver: 自动化浏览器 (Playwright / WebDriver) 中为 true. */
+  webdriver?: boolean;
 }
 
 export function shouldPlayThemeBoot(ctx: BootStorageContext): boolean {
+  // 自动化浏览器不播放幕布: 幕布在捕获阶段把 Enter 当作跳过键, 会吞掉 e2e 在页面加载后立即按下的 Enter.
+  if (ctx.webdriver === true) return false;
   try {
     if (ctx.localStorage?.getItem(BOOT_DISABLED_KEY) === "1") {
       return false;
@@ -115,6 +119,7 @@ export function ThemeBootCurtain() {
     if (!shouldPlayThemeBoot({
       localStorage: window.localStorage,
       sessionStorage: window.sessionStorage,
+      webdriver: window.navigator?.webdriver === true,
     })) {
       return;
     }
