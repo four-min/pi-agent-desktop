@@ -10,8 +10,10 @@ on:
     types: [completed]
     branches: [main]
 
+# Read-only by default; each job that writes the release or pushes the cask
+# asks for contents: write itself.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: pi-agent-desktop-release
@@ -65,6 +67,8 @@ jobs:
   build:
     needs: gate
     if: needs.gate.outputs.release == 'true'
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -108,7 +112,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out pi-agent-desktop
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
@@ -122,7 +126,7 @@ jobs:
           test -n "$UPDATER_PUBLIC_KEY"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           architecture: ${{ matrix.node_arch }}
@@ -145,8 +149,9 @@ jobs:
           test "${sdk%%.*}" -ge 26
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Install Linux desktop dependencies
@@ -192,7 +197,7 @@ jobs:
         run: cargo test --release --manifest-path src-tauri/Cargo.toml --lib --target ${{ matrix.target }}
 
       - name: Build, sign, and upload updater artifacts
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PI_AGENT_DESKTOP_UPDATER_PUBLIC_KEY: ${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}
@@ -207,7 +212,39 @@ jobs:
           releaseBody: |
             ## Pi Harness v__VERSION__
 
-            Bundled components: pi 1.8.0, pi-web 0.15.0.
+            ### New
+
+            - **Open pages in your browser.** Pages, images and components that Pi creates in a reply have a "…" menu that opens them in your default browser or shows the file in Finder, Explorer or the file manager. A copy is saved outside your project first.
+
+            ### Improved
+
+            - **Safer chats.** A chat could reach files outside its own folder through a file:// address. That is now blocked.
+            - **Plain file paths.** Picking a file with @ now inserts its path without the @, as pi's terminal does.
+            - **Full artifact titles.** Titles that begin with a curly quote are no longer cut off after the first word.
+            - **Reliable updates.** Updates download through direct links, so a shared network no longer runs into GitHub's hourly limit.
+            - **Saved file cards.** In older chats, the card for a file saved to Downloads stays after the reply ends or the chat is reopened.
+            - **pi 1.11.0.** Adds Claude Opus 5.6 and Sonnet 5.6, and file names that contain full-width spaces now work.
+
+            Bundled components: pi 1.11.0, pi-web 0.15.0 with upstream fixes through 0.21.0.
+
+            ---
+
+            ## Pi Harness v__VERSION__
+
+            ### 新增
+
+            - **浏览器打开。** Pi 在回复中生成的网页、图片和组件多了「…」菜单，可以用默认浏览器打开，也可以在访达、资源管理器或文件管理器中显示文件。应用会先在项目之外保存一份副本。
+
+            ### 改进
+
+            - **聊天更安全。** 聊天原本可能通过 file:// 地址访问自己文件夹之外的文件，现在会被拦下。
+            - **纯文件路径。** 用 @ 选中文件后，输入框里只插入路径，不再保留 @，与 pi 终端一致。
+            - **标题完整。** 以中文引号开头的产物标题，不再只显示第一个词。
+            - **更新更稳定。** 更新包改用直接下载链接，多人共用网络时不再受 GitHub 每小时次数限制影响。
+            - **保存卡片保留。** 在旧版聊天里，回复结束或重新打开聊天后，「已保存到下载」的文件卡片不再消失。
+            - **pi 1.11.0。** 新增 Claude Opus 5.6 和 Sonnet 5.6，文件名含全角空格时也能正常读写。
+
+            内置组件版本：pi 1.11.0、pi-web 0.15.0（含上游至 0.21.0 的修复）。
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
@@ -215,13 +252,29 @@ jobs:
           args: ${{ matrix.args }}
 
   manifest:
+    permissions:
+      contents: write
     needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Check out pi-agent-desktop
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # Runs while the release is still a draft, so no updater ever sees the
+      # rate-limited api.github.com URLs that tauri-action wrote (#358).
+      - name: Point latest.json at direct download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version")"
+          dir="$RUNNER_TEMP/updater-manifest"
+          gh release download "v$version" -p latest.json -D "$dir" --clobber
+          gh release view "v$version" --json assets > "$dir/assets.json"
+          node scripts/updater-direct-urls.mjs "$dir/latest.json" "$dir/assets.json" "$GITHUB_REPOSITORY" "v$version"
+          gh release upload "v$version" "$dir/latest.json" --clobber
 
       - name: Upload component manifest to the release
         env:
@@ -305,11 +358,13 @@ jobs:
   # failed release never reaches Homebrew users. Placed after `notify` because
   # release-workflows.test.mjs slices the manifest job up to `notify:`.
   homebrew:
+    permissions:
+      contents: write
     needs: manifest
     runs-on: ubuntu-latest
     steps:
       - name: Check out pi-agent-desktop
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
 
