@@ -343,7 +343,7 @@ export const forkZhCNLocale = withForkMessages(zhCNLocale, {
     "terminal.resizeDock": "调整终端高度",
     "terminal.openHere": "在终端中打开",
     "chat.runSettings": "推理与工具",
-    "chat.reasoningHeading": "推理强度",
+    "chat.reasoningHeading": "推理等级",
     "chat.toolsHeading": "工具",
     "chat.toolsLockedWhileRunning": "运行中不可切换",
     "chat.compactingRetry": "正在压缩…（重试 {attempt}/{max}）",
