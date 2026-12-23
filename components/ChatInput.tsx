@@ -22,9 +22,9 @@ import {
   isBase64ImageWithinLimits,
 } from "@/lib/image-attachments";
 import {
-  buildEntriesFromFiles, buildAtInsertText, extractAtQuery, extractHashQuery,
+  buildEntriesFromFiles, buildAtInsertText, extractFileQuery, extractHashQuery,
   filterFileEntries,
-  type AtQueryMatch, type FileIndexEntry,
+  type AtQueryMatch, type FileIndexEntry, type OpenDirectory,
 } from "@/lib/file-fuzzy";
 import { resolveSessionReferences } from "@/lib/session-reference";
 import type { RoutedModelInfo } from "@/lib/types";
@@ -57,7 +57,7 @@ import {
   type ChatTextAttachment,
 } from "@/lib/chat-attachments";
 import { SessionMentionMenu } from "./SessionMentionMenu";
-import { SessionAutomationMenu } from "./SessionAutomationMenu";
+import { SessionActionsMenu } from "./SessionActionsMenu";
 import { ChatAccessRows } from "./ChatAccessRows";
 import type { ChatAccessControls } from "@/hooks/useChatAccess";
 import { ComposerProjectChip, getProjectLabel } from "./ComposerProjectChip";
@@ -67,6 +67,7 @@ import { ComposerMascot } from "./ComposerMascot";
 import type { MascotTurnPhase } from "@/lib/composer-mascot";
 import { useSessionMentionPalette } from "@/hooks/useSessionMentionPalette";
 import { isTauriDesktop, readClipboardImageFileNative } from "@/lib/desktop-native";
+import { choosePasteRoute } from "@/lib/paste-route";
 
 
 export interface AttachedImage {
@@ -151,13 +152,6 @@ interface Props {
   /** Composer mascot: a file-writing tool is running (plays "building"). */
   mascotEditingFile?: boolean;
   onAbortBranchSummary?: () => void;
-  automation?: { autoCompactionEnabled: boolean | null; autoRetryEnabled: boolean | null; steeringMode: string | null; followUpMode: string | null };
-  onSetAutomation?: (change: {
-    autoCompaction?: boolean;
-    autoRetry?: boolean;
-    steeringMode?: "all" | "one-at-a-time";
-    followUpMode?: "all" | "one-at-a-time";
-  }) => void;
   queuedMessages?: QueuedMessages | null;
   onQueuedMessageAction?: (id: string, action: ComposerQueueAction) => Promise<void>;
   /** Previous prompts (text only) — the composer restores their images too. */
@@ -575,6 +569,22 @@ export async function compressImageFile(file: File): Promise<{ data: string; mim
   }
 }
 
+/**
+ * One file the browser cannot read (empty, moved, a cloud file not downloaded)
+ * is named in `unreadable` and leaves the others attached.
+ */
+export async function readAttachedImages(files: File[]): Promise<{ images: AttachedImage[]; unreadable: string[] }> {
+  const results = await Promise.allSettled(files.map(compressImageFile));
+  const images: AttachedImage[] = [];
+  const unreadable: string[] = [];
+  results.forEach((result, index) => {
+    const file = files[index];
+    if (result.status === "fulfilled") images.push({ ...result.value, previewUrl: URL.createObjectURL(file) });
+    else unreadable.push(file.name);
+  });
+  return { images, unreadable };
+}
+
 function imageToDraftImage(image: AttachedImage): ChatDraftImage {
   return { data: image.data, mimeType: image.mimeType };
 }
@@ -859,7 +869,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onCompact, onAbortCompaction, isCompacting, compactError, compactNotice, compactResult, summarizationRetry, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
-  retryInfo, onAbortRetry, routedModel, branchSummaryPending = false, onAbortBranchSummary, automation, onSetAutomation, queuedMessages, onQueuedMessageAction, inputHistory = [], onRecallQueue,
+  retryInfo, onAbortRetry, routedModel, branchSummaryPending = false, onAbortBranchSummary, queuedMessages, onQueuedMessageAction, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands,
   extensionUiOpen = false, extensionUiWaiting = false,
   onBuiltinCommand,
@@ -944,6 +954,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [slashMenuMaxHeight, setSlashMenuMaxHeight] = useState<number | null>(null);
   const [atQuery, setAtQuery] = useState<AtQueryMatch | null>(null);
+  // The directory just completed: its "@" is no longer in the text (see extractFileQuery).
+  const openDirectoryRef = useRef<OpenDirectory | null>(null);
   const [atMenuOpen, setAtMenuOpen] = useState(false);
   const [atMenuMaxHeight, setAtMenuMaxHeight] = useState<number | null>(null);
   const [atActiveIndex, setAtActiveIndex] = useState(0);
@@ -1324,18 +1336,18 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     const clearVersion = attachmentClearVersionRef.current;
     pendingImageCountRef.current += imageFiles.length;
     try {
-      const newImages = await Promise.all(
-        imageFiles.map(async (file) => ({
-          ...await compressImageFile(file),
-          previewUrl: URL.createObjectURL(file),
-        }))
-      );
+      const { images: newImages, unreadable } = await readAttachedImages(imageFiles);
+      if (unreadable.length > 0) {
+        setPasteNotice({ draftKey, message: t("chat.attachRejected", {
+          detail: `${unreadable.join(", ")}: ${t("chat.attachReason.unreadable-image")}`,
+        }) });
+      }
       if (clearVersion !== attachmentClearVersionRef.current) newImages.forEach(revokeImagePreview);
       else appendAttachedImages(newImages);
     } finally {
       pendingImageCountRef.current -= imageFiles.length;
     }
-  }, [appendAttachedImages, compact]);
+  }, [appendAttachedImages, compact, draftKey, t]);
 
   const removeImage = useCallback((index: number) => {
     setAttachedImages((prev) => {
@@ -1599,7 +1611,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       return;
     }
     const pos = cursor ?? text.length;
-    setAtQuery(extractAtQuery(text.slice(0, pos)));
+    setAtQuery(extractFileQuery(text.slice(0, pos), openDirectoryRef.current));
   }, [chatOnly, cwd]);
 
   const atQueryText = atQuery?.query ?? null;
@@ -1701,7 +1713,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     // setValue alone does not fire onChange — re-derive the token here. Files
     // end with a space (token closes, menu hides); directories end with "/"
     // before the caret (token stays open for drill-down into the directory).
-    setAtQuery(extractAtQuery(newValue.slice(0, newPos)));
+    openDirectoryRef.current = entry.isDir
+      ? { before, inserted: insert.text.slice(0, insert.cursorOffset) }
+      : null;
+    setAtQuery(extractFileQuery(newValue.slice(0, newPos), openDirectoryRef.current));
     setHashQuery(extractHashQuery(newValue.slice(0, newPos)));
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -2116,18 +2131,29 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
 
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = Array.from(e.clipboardData?.items ?? []);
-    const imageItems = items.filter((item) => item.type.startsWith("image/"));
-    if (!compact && imageItems.length) {
+    const html = e.clipboardData?.getData("text/html") ?? "";
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const route = choosePasteRoute({
+      compact,
+      itemTypes: items.map((item) => item.type),
+      text,
+      desktop: isTauriDesktop(),
+    });
+    if (route === "image-items") {
       e.preventDefault();
-      const files = imageItems.map((item) => item.getAsFile()).filter((f): f is File => f !== null);
+      const files = items
+        .filter((item) => item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => f !== null);
       processImageFiles(files);
       return;
     }
     // WebKitGTK (Linux) delivers an empty clipboardData.items list on paste
     // even when the clipboard holds an image (WebKit bug 320303). Fall back to
     // the Tauri clipboard-manager readImage() only in the desktop shell, and
-    // only when the browser gave us nothing, so plain-text paste is untouched.
-    if (!compact && items.length === 0 && isTauriDesktop()) {
+    // only when the browser gave us no plain text: WebKitGTK also reports empty
+    // items for text another process wrote (#294).
+    if (route === "native-image") {
       e.preventDefault();
       void readClipboardImageFileNative()
         .then((file) => {
@@ -2139,8 +2165,6 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       return;
     }
 
-    const html = e.clipboardData.getData("text/html");
-    const text = e.clipboardData.getData("text/plain");
     if (!compact && text.length >= LONG_PASTE_MIN_CHARACTERS) {
       e.preventDefault();
       const result = createPastedTextAttachment(text, attachedFilesRef.current, t("chat.pastedTextName"));
@@ -2336,10 +2360,6 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     : t(`chat.toolPresetName.${rawToolPresetLabel}`);
   // One chip for reasoning + tools: the level always, the preset only when it
   // departs from settings.json ("configured" is the unremarkable default).
-  // The session menu (gear) holds the automation switches once a wrapper
-  // reports them, and manual compaction whenever it can start.
-  const automationKnown = Boolean(onSetAutomation && automation && (automation.autoCompactionEnabled !== null || automation.autoRetryEnabled !== null || automation.steeringMode !== null));
-  const canCompactNow = Boolean(onCompact && !isStreaming && !isCompacting);
   const runSettingsLabel = [
     onThinkingLevelChange ? thinkingDisplayLabel : null,
     chatOnly ? t(chatUnlocked ? "chat.chatUnlocked" : "chat.chatWorkspace") : null,
@@ -2363,6 +2383,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   useMenuNavigation(toolDropdownOpen, toolDropdownRef, () => setToolDropdownOpen(false));
   useMenuNavigation(thinkingDropdownOpen, thinkingDropdownRef, () => setThinkingDropdownOpen(false));
   useMenuNavigation(projectDropdownOpen, projectDropdownRef, () => setProjectDropdownOpen(false));
+  useMenuNavigation(automationDropdownOpen, automationDropdownRef, () => setAutomationDropdownOpen(false));
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (toolDropdownRef.current && !toolDropdownRef.current.contains(e.target as Node)) setToolDropdownOpen(false);
@@ -2403,7 +2424,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         margin: 0,
         border: 0,
         background: "transparent",
-        padding: compact ? 0 : "0 16px 8px",
+        padding: compact ? 0 : "0 var(--chat-column-padding, 16px) 8px",
         opacity: builtinCommandPending ? 0.5 : 1,
         transition: "opacity var(--dur-base) var(--ease-native)",
       }}
@@ -3607,15 +3628,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               </div>
             )}
 
-            {(automationKnown || canCompactNow) && (
-              <SessionAutomationMenu
+            {onCompact && !isStreaming && !isCompacting && (
+              <SessionActionsMenu
                 menuRef={automationDropdownRef}
                 open={automationDropdownOpen}
                 onOpenChange={setAutomationDropdownOpen}
-                alignLeft={isMobile}
-                automation={automationKnown ? automation : undefined}
-                onSetAutomation={onSetAutomation}
-                onCompact={canCompactNow ? onCompact : undefined}
+                onCompact={onCompact}
               />
             )}
 
