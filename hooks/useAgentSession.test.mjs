@@ -837,14 +837,7 @@ test("auto-compact slash command toggles session auto-compaction", async () => {
   assert.match(commandSource, /sendAgentCommand<AgentStateResponse>\(sid, \{\s*type: "get_state"\s*\}\)/);
   assert.match(commandSource, /!\(liveState\?\.autoCompactionEnabled \?\? true\)/);
   assert.match(commandSource, /sendAgentCommand\(sid, \{\s*type: "set_auto_compaction",\s*enabled: nextEnabled,\s*\}\)/);
-  // The result lands in `automation`, the same state the composer gear reads;
-  // get_state paths keep it mirrored through syncLiveModel().
-  assert.match(commandSource, /setAutomation\(\(prev\) => \(\{ \.\.\.prev, autoCompactionEnabled: nextEnabled \}\)\)/);
-  assert.doesNotMatch(commandSource, /!autoCompactionEnabled/);
-  assert.doesNotMatch(source, /setAutoCompactionEnabled/, "a second auto-compaction state drifts from the gear");
-  assert.match(source, /syncAutomation\(state\);/);
-  const automationSource = await jitiSource(new URL("./useSessionAutomation.ts", import.meta.url));
-  assert.match(automationSource, /autoCompactionEnabled: state\?\.autoCompactionEnabled \?\? prev\.autoCompactionEnabled/);
+  assert.doesNotMatch(source, /setAutoCompactionEnabled|setAutomation/, "the page keeps no copy of this global setting");
 });
 
 test("keeps the compaction control reachable while a turn is auto-compacting", () => {
@@ -864,7 +857,7 @@ test("keeps the compaction control reachable while a turn is auto-compacting", (
   assert.match(controlBlock, /onClick=\{onAbortCompaction\}/);
   assert.match(controlBlock, /cursor: "pointer"/);
   // Starting one is offered only when nothing is running.
-  assert.match(chatInputSource, /const canCompactNow = Boolean\(onCompact && !isStreaming && !isCompacting\)/);
+  assert.match(chatInputSource, /\{onCompact && !isStreaming && !isCompacting && \(\s*<SessionActionsMenu/);
 });
 
 test("the model list is requested after the session's opening read, with a bounded wait", () => {
@@ -882,4 +875,18 @@ test("the model list is requested after the session's opening read, with a bound
   assert.match(modelsSource, /const openLoad = sessionOpenLoadRef\.current;/);
   assert.match(modelsSource, /Promise\.race\(\[openLoad\.catch\(\(\) => \{\}\), delay\(MODELS_AFTER_SESSION_MAX_WAIT_MS\)\]\)/);
   assert.ok(modelsSource.indexOf("Promise.race") < modelsSource.indexOf("await loadModels(controller.signal)"));
+});
+
+test("the session load has a deadline and re-seeds a run already streaming", () => {
+  // A hung first attempt left "loading session" on screen forever; fetchWithRetry
+  // abandons it and retries once, but only while the session is still the current one.
+  const loadSource = source.slice(
+    source.indexOf("  const loadSession = useCallback"),
+    source.indexOf("  const loadContext = useCallback"),
+  );
+  assert.match(loadSource, /await fetchWithRetry\(`\/api\/sessions\/\$\{encodeURIComponent\(sid\)\}\?\$\{params\}`, \{\s*shouldRetry: isCurrent,/);
+  assert.doesNotMatch(loadSource, /await fetch\(`\/api\/sessions\/\$\{encodeURIComponent\(sid\)\}\?/);
+  // Opening a session mid-run (or refreshing the page) must show the partial
+  // output the wrapper holds in memory, not an empty bubble until the next delta.
+  assert.match(loadSource, /if \(agentState\.running && liveState\?\.isStreaming\) \{\s*seedStreamingSnapshot\(liveState\.streamingMessage\);/);
 });
