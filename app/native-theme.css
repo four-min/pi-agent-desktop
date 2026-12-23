@@ -702,9 +702,19 @@
   container: settings-section / inline-size;
 }
 
+/* Stacked, the second column starts with a section whose own top margin
+   `:first-of-type` removes. */
+.settings-general-col + .settings-general-col {
+  margin-top: 30px;
+}
+
 @container settings-section (min-width: 760px) {
   .settings-general {
     max-width: none;
+  }
+
+  .settings-general-col + .settings-general-col {
+    margin-top: 0;
   }
 
   .settings-general-columns {
@@ -2437,9 +2447,34 @@ html.dark .sidebar-view-switcher-thumb {
 }
 
 .sidebar-project-tree-group {
+  position: relative;
   display: flex;
   flex-direction: column;
 }
+
+.sidebar-project-tree-row-main[draggable="true"] {
+  cursor: grab;
+}
+
+.sidebar-project-tree-group.is-dragging {
+  opacity: 0.45;
+}
+
+.sidebar-project-tree-group.drop-before::before,
+.sidebar-project-tree-group.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.sidebar-project-tree-group.drop-before::before { top: 0; }
+.sidebar-project-tree-group.drop-after::after { bottom: 0; }
 
 .sidebar-project-tree-row {
   display: flex;
@@ -2743,7 +2778,7 @@ html.dark .sidebar-view-switcher-thumb {
 .project-picker-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--z-chrome);
+  z-index: var(--z-modal);
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   backdrop-filter: blur(6px);
   display: flex;
@@ -2753,15 +2788,45 @@ html.dark .sidebar-view-switcher-thumb {
 }
 
 .project-picker-modal-shell {
-  width: min(420px, 100%);
+  width: min(440px, 100%);
   max-height: min(640px, calc(100vh - 48px));
-  background: var(--bg-panel);
+  background: var(--surface-elevated);
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-dialog);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.project-picker-modal-overlay:focus {
+  outline: none;
+}
+
+.project-picker-modal-title {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 8px 8px 8px 14px;
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-body);
+  color: var(--text);
+  border-bottom: var(--hairline) solid var(--border);
+}
+
+/* The shell is the frame. Two classes, to beat the .app-menu surface below. */
+.app-menu.project-picker-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 100%;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  animation: none !important;
 }
 .sidebar-session-list {
   padding: 0 0 6px !important;
@@ -5300,6 +5365,10 @@ html.dark {
 }
 
 .chat-window {
+  /* A percentage, not cqw: making this a query container would, in the older
+     browsers we support, also make it the containing block of the composer's
+     fixed menus and misplace them. */
+  --chat-column-padding: clamp(16px, 3%, 32px);
   background: var(--bg);
 }
 
@@ -6264,31 +6333,80 @@ html.dark .chart-block {
 .artifact-card {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
   max-width: 440px;
   margin: 8px 0;
-  padding: 8px 12px 8px 8px;
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-control);
   color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
   transition: background var(--dur-fast) var(--ease-native), border-color var(--dur-fast) var(--ease-native), transform var(--dur-fast) var(--ease-native);
 }
 .artifact-card:hover {
   border-color: var(--border);
   background: var(--bg-hover);
 }
-.artifact-card:active {
+.artifact-card:has(> .artifact-card-main:active) {
   transform: scale(0.99);
 }
-.artifact-card:focus-visible {
+/* The part that opens the panel; the file menu button sits beside it. */
+.artifact-card-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px 8px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.artifact-card-main:focus-visible,
+.artifact-card-menu:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
+}
+.artifact-card-menu {
+  display: inline-flex;
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  margin-right: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.artifact-card-menu:hover {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .artifact-card-menu {
+    flex-basis: 40px;
+    height: 40px;
+  }
+}
+.artifact-inline-menu {
+  display: inline-flex;
+  align-items: center;
+}
+.artifact-file-error {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 180px;
+  color: var(--danger);
+  font-size: var(--fs-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .artifact-card-icon {
   display: inline-flex;
@@ -9491,6 +9609,13 @@ html.native-desktop :is(
 }
 
 html.native-desktop :is(.app-sidebar, .app-topbar) :is(input, textarea, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* The topbar's dropdown panels (system prompt, tools, session info, agents)
+   are content inside chrome: their text gets copied (#332). */
+html.native-desktop .app-topbar-panel {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -12806,3 +12931,61 @@ html.dark {
     background: var(--file-icon-tone-color, var(--text-dim));
   }
 }
+/* Terminals (components/TerminalHost.tsx, TerminalDock.tsx): each lives in a
+   .terminal-host that moves between the .terminal-slot of the right panel and
+   the one of the dock below the chat. */
+.terminal-slot { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.terminal-host { width: 100%; height: 100%; }
+.terminal-slot[hidden], .terminal-host[hidden], .terminal-dock[hidden] { display: none; }
+.center-content {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* The caps repeat lib/panel-layout.ts, for a column that shrinks without a
+   window resize. min-height wins, so a very short column keeps a usable dock. */
+.terminal-dock {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: var(--terminal-dock-height, 280px);
+  min-height: 140px;
+  max-height: calc(100% - 240px);
+  border-top: var(--hairline) solid var(--separator);
+  background: var(--surface);
+  overflow: hidden;
+}
+.terminal-dock-bar {
+  display: flex;
+  flex: 0 0 38px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+}
+.terminal-dock-bar > .file-workbench-icon-button { flex-shrink: 0; }
+/* In the dock the tab row carries the menu, so the shell needs no header row. */
+.terminal-panel.is-headerless { grid-template-rows: auto minmax(0, 1fr); }
+.terminal-menu-trigger[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+/* The shared side handle, laid on its side over the dock's top border. */
+.terminal-dock-resize-handle {
+  z-index: 3;
+  flex: 0 0 12px;
+  width: auto;
+  height: 12px;
+  margin: -6px 0;
+  cursor: row-resize;
+}
+.terminal-dock-resize-handle::after {
+  top: 6px;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: 1px;
+}
+/* The file panel toggle follows: the first of the two does the pushing. */
+.terminal-toggle ~ .main-file-toggle { margin-left: 0; }
