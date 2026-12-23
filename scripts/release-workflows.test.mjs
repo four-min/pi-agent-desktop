@@ -76,7 +76,7 @@ test("npm test covers every test directory, recursively", async () => {
   // fork-owned tests under components/desktop/.
   const pkg = JSON.parse(await readText(join(root, "package.json"), "utf8"));
   assert.doesNotMatch(pkg.scripts.test, /'[^']*\.test\.mjs'/, "Windows cmd passes single quotes literally, silently running zero tests");
-  for (const dir of ["app", "lib", "scripts", "components", "hooks", "relay", "relay-shell"]) {
+  for (const dir of ["app", "lib", "scripts", "components", "hooks", "relay", "relay-shell", "telemetry-server"]) {
     assert.match(
       pkg.scripts.test,
       new RegExp(`${dir}/\\*\\*/\\*\\.test\\.mjs`),
@@ -92,11 +92,11 @@ test("no test file is left out of npm test", async () => {
     .split("\n")
     .filter(Boolean);
 
-  const covered = tracked.filter((file) => /^(app|lib|scripts|components|hooks|relay|relay-shell|public)\//.test(file));
+  const covered = tracked.filter((file) => /^(app|lib|scripts|components|hooks|relay|relay-shell|telemetry-server|public)\//.test(file));
   assert.deepEqual(
     tracked.filter((file) => !covered.includes(file)),
     [],
-    "a .test.mjs file lives outside app/, lib/, scripts/, components/, hooks/, relay/, relay-shell/ and public/ — extend npm test",
+    "a .test.mjs file lives outside app/, lib/, scripts/, components/, hooks/, relay/, relay-shell/, telemetry-server/ and public/ — extend npm test",
   );
 });
 
@@ -171,6 +171,10 @@ test("the manifest job only publishes when every platform succeeded", async () =
   assert.match(manifestJob, /needs: build/);
   assert.doesNotMatch(manifestJob, /if: (always|success\(\) \|\|)/);
   assert.match(manifestJob, /--draft=false --latest --prerelease=false/);
+  // latest.json leaves the rate-limited API URLs before anyone can read it (#358).
+  const rewrite = manifestJob.indexOf("node scripts/updater-direct-urls.mjs");
+  const upload = manifestJob.indexOf('gh release upload "v$version" "$dir/latest.json" --clobber');
+  assert.ok(rewrite > 0 && rewrite < upload && upload < manifestJob.indexOf("--draft=false"));
 });
 
 test("release workflow publishes Apple Silicon, Intel Mac, Linux x64, and Windows x64 installers", async () => {
@@ -226,7 +230,7 @@ test("nothing reintroduces a literal homedir() into an fs call", async () => {
     "lib/enabled-models-runtime.ts",
     "lib/linked-directory.ts",
     "app/api/skills/route.ts",
-    "lib/chat-workspace-policy.ts",
+    "lib/pi-tool-path.ts",
     "lib/chat-file-access.ts",
   ];
 
@@ -359,6 +363,9 @@ test("the Intel backfill only adds to a published release", async () => {
   // latest.json keeps every existing platform and gains darwin-x86_64.
   assert.match(workflow, /\.platforms\["darwin-x86_64"\] = \{signature: \$signature, url: \$url\}/);
   assert.match(workflow, /jq -e '\.platforms\["darwin-aarch64"\] and \.platforms\["darwin-x86_64"\]'/);
+  // Through a direct link, not a rate-limited API URL (#358).
+  assert.match(workflow, /url="https:\/\/github\.com\/\$GITHUB_REPOSITORY\/releases\/download\/v\$VERSION\//);
+  assert.doesNotMatch(workflow, /api\.github\.com\/repos/);
   // It touches assets only: publishing state belongs to release.yml.
   assert.doesNotMatch(workflow, /gh release edit/);
   assert.doesNotMatch(workflow, /tauri-action/);
