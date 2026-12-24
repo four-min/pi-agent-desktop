@@ -184,7 +184,9 @@ test("release workflow publishes Apple Silicon, Intel Mac, Linux x64, and Window
   );
 
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /max-parallel: 1/);
+  // No max-parallel: serial builds queue on scarce macos-26 runners and get
+  // cancelled, which blocks the whole release (v1.0.4/v1.0.5).
+  assert.doesNotMatch(workflow, /max-parallel:/);
   assert.match(workflow, /runner: macos-26/);
   // Linking an older SDK ships the legacy traffic lights (0.7.1).
   assert.match(workflow, /--show-sdk-version\)"\n\s+echo "macOS SDK \$sdk"\n\s+test "\$\{sdk%%\.\*\}" -ge 26/);
