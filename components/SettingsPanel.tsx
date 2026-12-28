@@ -55,6 +55,8 @@ interface Props {
   cwd: string | null;
   sessionId: string | null;
   initialSection: SettingsSection;
+  /** Settings › Models starts on its provider picker (the composer's "Connect a model"). */
+  addProviderOnOpen?: boolean;
   /** A phone opens on the list of sections instead of `initialSection` (the plain Settings button, P1). */
   openAtHome?: boolean;
   onClose: () => void;
@@ -555,6 +557,7 @@ export function SettingsPanel({
   cwd,
   sessionId,
   initialSection,
+  addProviderOnOpen,
   openAtHome = false,
   onClose: closeSettings,
   onSessionReloaded,
@@ -773,7 +776,7 @@ export function SettingsPanel({
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
           {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} soundEnabled={soundEnabled} onSoundToggle={onSoundToggle} onBusyChange={setBusy} />)}
           {sectionHost("appearance", <AppearanceSettings />)}
-          {sectionHost("models", <ModelsConfig embedded cwd={cwd} onClose={onClose} onOpenMcp={() => activateSection("mcp")} />)}
+          {sectionHost("models", <ModelsConfig embedded cwd={cwd} addProviderOnOpen={addProviderOnOpen} onClose={onClose} onOpenMcp={() => activateSection("mcp")} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}
           {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onClose={onClose} />)}

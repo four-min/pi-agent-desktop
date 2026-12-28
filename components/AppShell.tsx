@@ -271,6 +271,7 @@ export function AppShell() {
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [settingsAddProvider, setSettingsAddProvider] = useState(false);
   // Shortcuts open their section; only the plain Settings button opens a phone's list of sections (P1).
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   useNativeContextMenu();
@@ -3164,6 +3165,7 @@ export function AppShell() {
               projectOptions={selectedSession || isChatWorkspaceActive ? [] : availableProjectRoots}
               onProjectChange={selectedSession || isChatWorkspaceActive ? undefined : handleProjectChangeFromComposer}
               onOpenModelsConfig={() => setSettingsSection("models")}
+              onConnectModel={() => { setSettingsAddProvider(true); setSettingsSection("models"); }}
               onOpenFile={handleOpenLinkedFile}
               onOpenSession={handleOpenSession}
               onSideSession={isChatWorkspaceActive ? undefined : handleSideSession}
@@ -3638,6 +3640,7 @@ export function AppShell() {
         cwd={projectTrustCwd}
         sessionId={selectedSession?.id ?? null}
         initialSection={settingsSection}
+        addProviderOnOpen={settingsAddProvider}
         openAtHome={settingsOpenAtHome}
         quoteSelectionEnabled={quoteSelectionEnabled}
         onQuoteSelectionChange={handleQuoteSelectionChange}
@@ -3645,6 +3648,7 @@ export function AppShell() {
         onSoundToggle={onSoundToggle}
         onClose={() => {
           setSettingsSection(null);
+          setSettingsAddProvider(false);
           setSettingsOpenAtHome(false);
           setModelsRefreshKey((key) => key + 1);
         }}
