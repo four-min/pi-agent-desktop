@@ -2,5 +2,9 @@
   "pi-web": {
     "version": "0.15.0",
     "reason": "Desktop 0.9.7 ships pi-web 0.15.0 plus upstream 0.16.0–0.21.0 fixes and selected fixes through 0.25.0 ported by hand; this app follows the pi SDK and ports pi-web changes one by one (docs/merge-history.md)."
+  },
+  "pi": {
+    "version": "1.11.0",
+    "reason": "Desktop 1.0.7 (upstream 0.9.7) bundles pi 1.11.0; pi 1.12.0 SDK upgrade to be adapted and tested separately before the next release."
   }
 }
